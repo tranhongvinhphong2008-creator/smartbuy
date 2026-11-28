@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 
 type Category =
@@ -153,6 +153,94 @@ const categories: ("Tất cả" | Category)[] = [
 
 const formatPrice = (price: number) => price.toLocaleString("vi-VN") + " ₫";
 
+// ================= TÀI KHOẢN & GIAO HÀNG =================
+type Address = {
+  fullName: string;
+  phone: string;
+  province: string; // Tỉnh / Thành phố
+  district: string; // Quận / Huyện (nếu có)
+  ward: string; // Phường / Xã
+  street: string; // Số nhà, tên đường
+  note: string;
+};
+
+type Account = {
+  name: string;
+  email: string;
+  phone: string;
+  passHash: string;
+  address?: Address;
+};
+
+type SessionUser = {
+  name: string;
+  email: string;
+  phone: string;
+  address?: Address;
+};
+
+type PlacedOrder = {
+  code: string;
+  total: number;
+  itemCount: number;
+  address: Address;
+};
+
+const USERS_KEY = "smartbuy_users";
+const SESSION_KEY = "smartbuy_session";
+
+const emptyAddress: Address = {
+  fullName: "",
+  phone: "",
+  province: "",
+  district: "",
+  ward: "",
+  street: "",
+  note: "",
+};
+
+const emptyAuth = { name: "", phone: "", email: "", password: "", confirm: "" };
+
+const PHONE_REGEX = /^(0|\+84)\d{9}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function loadUsers(): Account[] {
+  try {
+    const raw = localStorage.getItem(USERS_KEY);
+    return raw ? (JSON.parse(raw) as Account[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUsers(users: Account[]) {
+  try {
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  } catch {
+    /* trình duyệt chặn lưu trữ: bỏ qua */
+  }
+}
+
+function toSessionUser(acc: Account): SessionUser {
+  return { name: acc.name, email: acc.email, phone: acc.phone, address: acc.address };
+}
+
+// Mã hóa mật khẩu trước khi lưu (không lưu mật khẩu gốc)
+async function hashPassword(email: string, password: string): Promise<string> {
+  const text = `smartbuy:${email}:${password}`;
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return btoa(encodeURIComponent(text));
+}
+
+function formatAddress(a: Address): string {
+  return [a.street, a.ward, a.district, a.province].filter(Boolean).join(", ");
+}
+
 export default function Home() {
   // Sản phẩm nằm trong state để trừ tồn kho khi đặt hàng
   const [catalog, setCatalog] = useState<Product[]>(
@@ -171,6 +259,37 @@ export default function Home() {
   const [budget, setBudget] = useState<number | undefined>(undefined); // ngân sách đã xác nhận
   const [budgetError, setBudgetError] = useState("");
   const [orderDone, setOrderDone] = useState(false);
+
+
+  // Tài khoản
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
+  const [authForm, setAuthForm] = useState(emptyAuth);
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [pendingCheckout, setPendingCheckout] = useState(false);
+
+  // Giao hàng
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [shipForm, setShipForm] = useState<Address>(emptyAddress);
+  const [shipErrors, setShipErrors] = useState<Partial<Record<keyof Address, string>>>({});
+  const [saveAddress, setSaveAddress] = useState(true);
+  const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(null);
+
+  // Khôi phục đăng nhập khi mở lại trang
+  useEffect(() => {
+    try {
+      const email = localStorage.getItem(SESSION_KEY);
+      if (email) {
+        const acc = loadUsers().find((u) => u.email === email);
+        if (acc) setUser(toSessionUser(acc));
+      }
+    } catch {
+      /* bỏ qua */
+    }
+    setAuthReady(true);
+  }, []);
 
   // Chat
   const [message, setMessage] = useState("");
@@ -308,9 +427,175 @@ export default function Home() {
   };
   const bestV = bestVoucher(order.subtotal);
 
-  // ---------- Đặt hàng ----------
-  const placeOrder = () => {
+
+  // ---------- Đăng nhập / Đăng ký ----------
+  const openAuth = (mode: "login" | "register") => {
+    setAuthMode(mode);
+    setAuthForm(emptyAuth);
+    setAuthError("");
+  };
+
+  const closeAuth = () => {
+    setAuthMode(null);
+    setAuthError("");
+    setPendingCheckout(false);
+  };
+
+  const setAuthField = (key: keyof typeof emptyAuth, value: string) =>
+    setAuthForm((old) => ({ ...old, [key]: value }));
+
+  const finishSignIn = (acc: Account) => {
+    try {
+      localStorage.setItem(SESSION_KEY, acc.email);
+    } catch {
+      /* bỏ qua */
+    }
+    setUser(toSessionUser(acc));
+    setAuthMode(null);
+    setAuthForm(emptyAuth);
+    setAuthError("");
+    if (pendingCheckout) {
+      setPendingCheckout(false);
+      openCheckout(toSessionUser(acc));
+    }
+  };
+
+  const handleRegister = async () => {
+    const name = authForm.name.trim();
+    const phone = authForm.phone.replace(/\s/g, "");
+    const email = authForm.email.trim().toLowerCase();
+    if (name.length < 2) return setAuthError("Vui lòng nhập họ tên");
+    if (!PHONE_REGEX.test(phone))
+      return setAuthError("Số điện thoại chưa đúng (VD: 0901234567)");
+    if (!EMAIL_REGEX.test(email)) return setAuthError("Email chưa đúng định dạng");
+    if (authForm.password.length < 6)
+      return setAuthError("Mật khẩu cần ít nhất 6 ký tự");
+    if (authForm.password !== authForm.confirm)
+      return setAuthError("Mật khẩu nhập lại chưa khớp");
+
+    const users = loadUsers();
+    if (users.some((u) => u.email === email))
+      return setAuthError("Email này đã có tài khoản. Hãy đăng nhập.");
+
+    setAuthBusy(true);
+    const passHash = await hashPassword(email, authForm.password);
+    const acc: Account = { name, email, phone, passHash };
+    saveUsers([...users, acc]);
+    setAuthBusy(false);
+    finishSignIn(acc);
+  };
+
+  const handleLogin = async () => {
+    const email = authForm.email.trim().toLowerCase();
+    if (!email || !authForm.password)
+      return setAuthError("Vui lòng nhập email và mật khẩu");
+
+    setAuthBusy(true);
+    const passHash = await hashPassword(email, authForm.password);
+    const acc = loadUsers().find((u) => u.email === email && u.passHash === passHash);
+    setAuthBusy(false);
+    if (!acc) return setAuthError("Email hoặc mật khẩu chưa đúng");
+    finishSignIn(acc);
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* bỏ qua */
+    }
+    setUser(null);
+    setCheckoutOpen(false);
+    setLastOrder(null);
+  };
+
+  // ---------- Thông tin giao hàng ----------
+  const openCheckout = (u: SessionUser) => {
+    setShipForm(u.address ?? { ...emptyAddress, fullName: u.name, phone: u.phone });
+    setShipErrors({});
+    setCheckoutOpen(true);
+  };
+
+  // Bấm "ĐẶT HÀNG": chưa đăng nhập thì yêu cầu đăng nhập trước
+  const startCheckout = () => {
     if (cart.length === 0 || overBudget) return;
+    if (!user) {
+      setPendingCheckout(true);
+      openAuth("login");
+      return;
+    }
+    openCheckout(user);
+  };
+
+  const setShip = (key: keyof Address, value: string) => {
+    setShipForm((old) => ({ ...old, [key]: value }));
+    setShipErrors((old) => ({ ...old, [key]: undefined }));
+  };
+
+  const confirmOrder = () => {
+    const errors: Partial<Record<keyof Address, string>> = {};
+    const phone = shipForm.phone.replace(/\s/g, "");
+    if (shipForm.fullName.trim().length < 2) errors.fullName = "Vui lòng nhập họ tên người nhận";
+    if (!PHONE_REGEX.test(phone)) errors.phone = "Số điện thoại chưa đúng (VD: 0901234567)";
+    if (!shipForm.province.trim()) errors.province = "Vui lòng nhập tỉnh / thành phố";
+    if (!shipForm.ward.trim()) errors.ward = "Vui lòng nhập phường / xã";
+    if (shipForm.street.trim().length < 3) errors.street = "Vui lòng nhập số nhà và tên đường";
+    setShipErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    const address: Address = {
+      fullName: shipForm.fullName.trim(),
+      phone,
+      province: shipForm.province.trim(),
+      district: shipForm.district.trim(),
+      ward: shipForm.ward.trim(),
+      street: shipForm.street.trim(),
+      note: shipForm.note.trim(),
+    };
+
+    // Lưu địa chỉ vào tài khoản để lần sau không phải nhập lại
+    if (user && saveAddress) {
+      const users = loadUsers().map((u) => (u.email === user.email ? { ...u, address } : u));
+      saveUsers(users);
+      setUser({ ...user, address });
+    }
+
+    placeOrder(address);
+    setCheckoutOpen(false);
+  };
+
+  // Ô nhập cho form giao hàng
+  const shipField = (
+    label: string,
+    key: keyof Address,
+    placeholder: string,
+    options?: { type?: string; wide?: boolean; required?: boolean }
+  ) => (
+    <div className={`sb-field ${options?.wide ? "wide" : ""}`}>
+      <label>
+        {label}
+        {options?.required !== false && <span className="sb-req"> *</span>}
+      </label>
+      <input
+        className="sb-input sb-full"
+        type={options?.type ?? "text"}
+        value={shipForm[key]}
+        onChange={(e) => setShip(key, e.target.value)}
+        placeholder={placeholder}
+      />
+      {shipErrors[key] && <div className="sb-note err">{shipErrors[key]}</div>}
+    </div>
+  );
+
+  // ---------- Đặt hàng ----------
+  const placeOrder = (address: Address) => {
+    if (cart.length === 0 || overBudget) return;
+    const placed: PlacedOrder = {
+      code: "SB" + Date.now().toString().slice(-8),
+      total: order.total,
+      itemCount: totalItems,
+      address,
+    };
 
     // Trừ tồn kho
     setCatalog((old) =>
@@ -323,6 +608,7 @@ export default function Home() {
     setAppliedCode("");
     setVoucherInput("");
     setOrderDone(true);
+    setLastOrder(placed);
   };
 
   // ---------- Chat ----------
@@ -1039,6 +1325,179 @@ export default function Home() {
           cursor: not-allowed;
         }
 
+
+        /* ----- Đăng nhập / giao hàng ----- */
+        .sb-auth-actions { display: flex; align-items: center; gap: 8px; }
+
+        .sb-auth-btn {
+          border: 1px solid #ffffff90;
+          background: transparent;
+          color: white;
+          padding: 8px 14px;
+          border-radius: 11px;
+          font-weight: 800;
+          font-size: 13px;
+          cursor: pointer;
+        }
+
+        .sb-auth-btn:hover { background: #ffffff25; }
+
+        .sb-auth-btn.solid {
+          background: white;
+          color: #c4007a;
+          border-color: white;
+        }
+
+        .sb-auth-btn.solid:hover { background: #ffe4f4; }
+
+        .sb-avatar-letter {
+          font-size: 19px;
+          font-weight: 900;
+        }
+
+        .sb-modal-overlay {
+          position: fixed;
+          inset: 0;
+          background: #1d0d1acc;
+          display: flex;
+          align-items: flex-start;
+          justify-content: center;
+          padding: 5vh 14px;
+          overflow-y: auto;
+          z-index: 100;
+        }
+
+        .sb-modal {
+          background: white;
+          width: 100%;
+          max-width: 440px;
+          border-radius: 21px;
+          padding: 26px;
+          box-shadow: 0 20px 60px #0004;
+        }
+
+        .sb-modal.wide { max-width: 640px; }
+
+        .sb-modal-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 12px;
+          margin-bottom: 18px;
+        }
+
+        .sb-modal-head h2 { margin: 0; font-size: 21px; }
+
+        .sb-modal-sub {
+          margin: 5px 0 0;
+          font-size: 13px;
+          color: #777;
+          line-height: 1.5;
+        }
+
+        .sb-modal-close {
+          border: none;
+          background: #f1ecf0;
+          color: #555;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          font-size: 18px;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+
+        .sb-full { width: 100%; }
+
+        .sb-req { color: #e53958; }
+
+        .sb-form-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          column-gap: 14px;
+        }
+
+        .sb-form-grid .sb-field.wide { grid-column: 1 / -1; }
+
+        .sb-check {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          font-size: 13px;
+          margin: 4px 0 16px;
+          cursor: pointer;
+        }
+
+        .sb-check input { accent-color: #e6008d; width: 16px; height: 16px; }
+
+        .sb-modal-total {
+          background: #fff4fa;
+          border: 1px solid #ffd3ec;
+          border-radius: 14px;
+          padding: 13px 15px;
+          margin-bottom: 16px;
+          font-size: 14px;
+        }
+
+        .sb-modal-total .row {
+          display: flex;
+          justify-content: space-between;
+          gap: 10px;
+          color: #555;
+        }
+
+        .sb-modal-total .row.main {
+          margin-top: 8px;
+          padding-top: 8px;
+          border-top: 1px dashed #ffbfe3;
+          color: #292333;
+          font-weight: 900;
+        }
+
+        .sb-modal-total .row.main span:last-child {
+          color: #e6008d;
+          font-size: 18px;
+        }
+
+        .sb-auth-switch {
+          text-align: center;
+          font-size: 13px;
+          color: #666;
+          margin-top: 14px;
+        }
+
+        .sb-link-btn {
+          border: none;
+          background: none;
+          color: #e6008d;
+          font-weight: 800;
+          cursor: pointer;
+          font-size: 13px;
+          padding: 0;
+        }
+
+        .sb-demo-note {
+          font-size: 11px;
+          color: #999;
+          text-align: center;
+          margin-top: 12px;
+          line-height: 1.5;
+        }
+
+        .sb-success small {
+          display: block;
+          font-weight: 500;
+          margin-top: 5px;
+          line-height: 1.5;
+        }
+
+        @media(max-width:600px) {
+          .sb-form-grid { grid-template-columns: 1fr; }
+          .sb-modal { padding: 20px; }
+          .sb-user { gap: 8px; }
+          .sb-user-name { display: none; }
+        }
+
         @media(max-width:850px) {
           .sb-layout { grid-template-columns: 1fr; }
           .sb-wallet { padding: 22px; }
@@ -1068,11 +1527,31 @@ export default function Home() {
         </div>
 
         <div className="sb-user">
-          <div>
-            <div style={{ fontSize: 12, color: "#ffe0f0" }}>Xin chào!</div>
-            <strong>Khách hàng</strong>
-          </div>
-          <div className="sb-avatar">👤</div>
+          {!authReady ? null : user ? (
+            <>
+              <div className="sb-user-name">
+                <div style={{ fontSize: 12, color: "#ffe0f0" }}>Xin chào!</div>
+                <strong>{user.name}</strong>
+              </div>
+              <div className="sb-avatar" title={user.email}>
+                <span className="sb-avatar-letter">
+                  {user.name.trim().charAt(0).toUpperCase()}
+                </span>
+              </div>
+              <button className="sb-auth-btn" onClick={handleLogout}>
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <div className="sb-auth-actions">
+              <button className="sb-auth-btn" onClick={() => openAuth("login")}>
+                Đăng nhập
+              </button>
+              <button className="sb-auth-btn solid" onClick={() => openAuth("register")}>
+                Đăng ký
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -1307,6 +1786,16 @@ export default function Home() {
               {orderDone && (
                 <div className="sb-success">
                   ✅ Đặt hàng thành công! Cảm ơn bạn đã mua sắm 💗
+                  {lastOrder && (
+                    <small>
+                      Mã đơn {lastOrder.code} · {lastOrder.itemCount} sản phẩm ·{" "}
+                      {formatPrice(lastOrder.total)} (thanh toán khi nhận hàng).
+                      <br />
+                      Giao tới: {lastOrder.address.fullName} · {lastOrder.address.phone}
+                      <br />
+                      {formatAddress(lastOrder.address)}
+                    </small>
+                  )}
                 </div>
               )}
 
@@ -1509,7 +1998,7 @@ export default function Home() {
                 <button
                   className="sb-checkout"
                   disabled={cart.length === 0 || overBudget}
-                  onClick={placeOrder}
+                  onClick={startCheckout}
                 >
                   {overBudget
                     ? "VƯỢT NGÂN SÁCH, KHÔNG THỂ ĐẶT"
@@ -1538,6 +2027,214 @@ export default function Home() {
           <p>Trợ lý mua sắm thông minh - Phiên bản demo</p>
         </footer>
       </main>
+
+      {/* ĐĂNG NHẬP / ĐĂNG KÝ */}
+      {authMode && (
+        <div className="sb-modal-overlay" onClick={closeAuth}>
+          <div
+            className="sb-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sb-modal-head">
+              <div>
+                <h2>{authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}</h2>
+                <p className="sb-modal-sub">
+                  {pendingCheckout
+                    ? "Đăng nhập để tiếp tục đặt hàng. Giỏ hàng của bạn vẫn được giữ nguyên."
+                    : authMode === "login"
+                      ? "Chào mừng bạn quay lại SmartBuy."
+                      : "Đăng ký để lưu địa chỉ và đặt hàng nhanh hơn."}
+                </p>
+              </div>
+              <button className="sb-modal-close" onClick={closeAuth} aria-label="Đóng">
+                ×
+              </button>
+            </div>
+
+            {authMode === "register" && (
+              <>
+                <div className="sb-field">
+                  <label>Họ và tên</label>
+                  <input
+                    className="sb-input sb-full"
+                    value={authForm.name}
+                    onChange={(e) => setAuthField("name", e.target.value)}
+                    placeholder="Nguyễn Văn A"
+                  />
+                </div>
+                <div className="sb-field">
+                  <label>Số điện thoại</label>
+                  <input
+                    className="sb-input sb-full"
+                    type="tel"
+                    value={authForm.phone}
+                    onChange={(e) => setAuthField("phone", e.target.value)}
+                    placeholder="0901234567"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="sb-field">
+              <label>Email</label>
+              <input
+                className="sb-input sb-full"
+                type="email"
+                value={authForm.email}
+                onChange={(e) => setAuthField("email", e.target.value)}
+                placeholder="ban@email.com"
+              />
+            </div>
+            <div className="sb-field">
+              <label>Mật khẩu</label>
+              <input
+                className="sb-input sb-full"
+                type="password"
+                value={authForm.password}
+                onChange={(e) => setAuthField("password", e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && authMode === "login") handleLogin();
+                }}
+                placeholder="Ít nhất 6 ký tự"
+              />
+            </div>
+            {authMode === "register" && (
+              <div className="sb-field">
+                <label>Nhập lại mật khẩu</label>
+                <input
+                  className="sb-input sb-full"
+                  type="password"
+                  value={authForm.confirm}
+                  onChange={(e) => setAuthField("confirm", e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleRegister();
+                  }}
+                />
+              </div>
+            )}
+
+            {authError && (
+              <div className="sb-note err" style={{ marginBottom: 12 }}>
+                {authError}
+              </div>
+            )}
+
+            <button
+              className="sb-checkout"
+              disabled={authBusy}
+              onClick={authMode === "login" ? handleLogin : handleRegister}
+            >
+              {authBusy ? "Đang xử lý..." : authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+            </button>
+
+            <div className="sb-auth-switch">
+              {authMode === "login" ? (
+                <>
+                  Chưa có tài khoản?{" "}
+                  <button className="sb-link-btn" onClick={() => openAuth("register")}>
+                    Đăng ký
+                  </button>
+                </>
+              ) : (
+                <>
+                  Đã có tài khoản?{" "}
+                  <button className="sb-link-btn" onClick={() => openAuth("login")}>
+                    Đăng nhập
+                  </button>
+                </>
+              )}
+            </div>
+
+            <p className="sb-demo-note">
+              Bản demo: tài khoản chỉ được lưu trên trình duyệt của bạn, không gửi lên máy chủ.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* THÔNG TIN GIAO HÀNG */}
+      {checkoutOpen && (
+        <div className="sb-modal-overlay" onClick={() => setCheckoutOpen(false)}>
+          <div
+            className="sb-modal wide"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sb-modal-head">
+              <div>
+                <h2>Thông tin giao hàng</h2>
+                <p className="sb-modal-sub">
+                  Cho SmartBuy biết nơi nhận hàng. Các mục có dấu * là bắt buộc.
+                </p>
+              </div>
+              <button
+                className="sb-modal-close"
+                onClick={() => setCheckoutOpen(false)}
+                aria-label="Đóng"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="sb-form-grid">
+              {shipField("Họ tên người nhận", "fullName", "Nguyễn Văn A")}
+              {shipField("Số điện thoại", "phone", "0901234567", { type: "tel" })}
+              {shipField("Tỉnh / Thành phố", "province", "VD: TP. Hồ Chí Minh")}
+              {shipField("Quận / Huyện", "district", "Nếu có", { required: false })}
+              {shipField("Phường / Xã", "ward", "VD: Phường Bến Nghé")}
+              {shipField("Số nhà, tên đường", "street", "VD: 12 Nguyễn Huệ", { wide: true })}
+              <div className="sb-field wide">
+                <label>Ghi chú cho shipper</label>
+                <textarea
+                  className="sb-input sb-full"
+                  rows={2}
+                  value={shipForm.note}
+                  onChange={(e) => setShip("note", e.target.value)}
+                  placeholder="VD: Gọi trước khi giao, giao giờ hành chính..."
+                  style={{ resize: "vertical", fontFamily: "inherit" }}
+                />
+              </div>
+            </div>
+
+            <label className="sb-check">
+              <input
+                type="checkbox"
+                checked={saveAddress}
+                onChange={(e) => setSaveAddress(e.target.checked)}
+              />
+              Lưu địa chỉ này cho lần mua sau
+            </label>
+
+            <div className="sb-modal-total">
+              <div className="row">
+                <span>Tiền hàng ({totalItems} sản phẩm)</span>
+                <span>{formatPrice(order.subtotal)}</span>
+              </div>
+              <div className="row">
+                <span>Phí ship</span>
+                <span>{formatPrice(order.shippingFee)}</span>
+              </div>
+              {order.discount > 0 && (
+                <div className="row">
+                  <span>Giảm voucher</span>
+                  <span>-{formatPrice(order.discount)}</span>
+                </div>
+              )}
+              <div className="row main">
+                <span>Tổng thanh toán (khi nhận hàng)</span>
+                <span>{formatPrice(order.total)}</span>
+              </div>
+            </div>
+
+            <button className="sb-checkout" onClick={confirmOrder}>
+              XÁC NHẬN ĐẶT HÀNG
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
