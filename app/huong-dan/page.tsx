@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import PrintButton from "./print-button";
 
 export const metadata: Metadata = {
   title: "Hướng dẫn sử dụng - SmartBuy AI",
-  description: "Cách dùng SmartBuy AI: nhập ngân sách, chọn sản phẩm, dùng voucher và đặt hàng.",
+  description: "Hướng dẫn mua sắm, đặt hàng và in hướng dẫn SmartBuy AI.",
 };
 
 const vouchers = [
@@ -18,7 +19,7 @@ const vouchers = [
 const faqs = [
   {
     q: "Tại sao nút đặt hàng bị xám, không bấm được?",
-    a: "Có hai lý do: giỏ hàng đang trống, hoặc tổng thanh toán (đã gồm phí ship, trừ voucher) vượt ngân sách bạn nhập. Hãy bỏ bớt sản phẩm, đổi voucher tốt hơn hoặc tăng ngân sách.",
+    a: "Có thể giỏ hàng đang trống, tổng thanh toán vượt ngân sách, hoặc Supabase chưa được cấu hình/kết nối. Hãy thêm sản phẩm, điều chỉnh ngân sách hoặc hoàn tất cấu hình database.",
   },
   {
     q: "Mã voucher báo không hợp lệ?",
@@ -26,19 +27,19 @@ const faqs = [
   },
   {
     q: "Tôi quên mật khẩu thì sao?",
-    a: "Bản demo chưa có chức năng lấy lại mật khẩu. Bạn có thể tạo tài khoản mới bằng một email khác.",
+    a: "Hiện giao diện chưa có chức năng đặt lại mật khẩu. Hãy liên hệ quản trị viên Supabase để hỗ trợ tài khoản.",
   },
   {
     q: "Đăng nhập trên máy khác có thấy tài khoản của tôi không?",
-    a: "Không. Tài khoản và địa chỉ chỉ lưu trong trình duyệt bạn đang dùng. Xóa dữ liệu duyệt web cũng sẽ làm mất tài khoản đã tạo.",
+    a: "Có thể đăng nhập bằng cùng email và mật khẩu trên thiết bị khác khi Supabase đã được cấu hình. Phiên đăng nhập được lưu riêng trên từng thiết bị.",
   },
   {
     q: "Đơn hàng có được giao thật không?",
-    a: "Chưa. SmartBuy hiện là bản demo, đơn hàng không được gửi đến cửa hàng nào. Vì vậy đừng nhập thông tin thật mà bạn không muốn lưu trên trình duyệt.",
+    a: "Đơn hàng được lưu trong database khi Supabase đã kết nối, nhưng website chưa tích hợp cửa hàng hoặc đơn vị vận chuyển để giao hàng thực tế.",
   },
   {
     q: "Trợ lý SmartBuy AI có trả lời mọi câu hỏi không?",
-    a: "Hiện trợ lý chỉ phản hồi theo mẫu có sẵn. Để lọc sản phẩm, hãy dùng ô ngân sách và danh sách sản phẩm bên cạnh.",
+    a: "Trợ lý có thể tư vấn sản phẩm, giá, tồn kho và voucher. Cần cấu hình OPENAI_API_KEY ở phía máy chủ; trợ lý không tự thêm hàng vào giỏ hoặc đặt đơn.",
   },
 ];
 
@@ -46,6 +47,8 @@ export default function GuidePage() {
   return (
     <div className="gd-page">
       <style>{`
+        @page { size: A4; margin: 12mm; }
+
         * { box-sizing: border-box; }
 
         .gd-page {
@@ -83,6 +86,26 @@ export default function GuidePage() {
         }
 
         .gd-back:hover { background: #ffe4f4; }
+
+        .gd-toolbar {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .gd-print-btn {
+          border: 0;
+          background: #ffffff25;
+          color: white;
+          font: inherit;
+          font-size: 13px;
+          font-weight: 800;
+          padding: 9px 16px;
+          border-radius: 11px;
+          cursor: pointer;
+        }
+
+        .gd-print-btn:hover { background: #ffffff40; }
 
         .gd-wrap {
           max-width: 860px;
@@ -258,15 +281,48 @@ export default function GuidePage() {
           .gd-header { padding: 14px; }
           .gd-logo { font-size: 22px; }
         }
+
+        @media print {
+          .gd-page {
+            min-height: 0;
+            padding: 0;
+            background: white;
+          }
+
+          .gd-header {
+            padding: 0 0 12px;
+            box-shadow: none;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
+          }
+
+          .gd-toolbar, .gd-toc, .gd-cta { display: none !important; }
+          .gd-wrap { max-width: none; padding: 0; }
+          .gd-hero { padding: 10px 0; }
+
+          .gd-section {
+            margin-top: 10px;
+            padding: 16px;
+            box-shadow: none;
+            border: 1px solid #eee;
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+
+          .gd-faq details { break-inside: avoid; }
+        }
       `}</style>
 
       <header className="gd-header">
         <div className="gd-logo">
           💗 SmartBuy<span> AI</span>
         </div>
-        <Link href="/" className="gd-back">
-          ← Về cửa hàng
-        </Link>
+        <div className="gd-toolbar">
+          <PrintButton />
+          <Link href="/dang-ky" className="gd-back">
+            Tiếp tục đăng ký →
+          </Link>
+        </div>
       </header>
 
       <main className="gd-wrap">
@@ -381,13 +437,13 @@ export default function GuidePage() {
             <span className="gd-num">5</span>Đăng ký và đăng nhập
           </h2>
           <p>
-            Bạn xem hàng và bỏ vào giỏ thoải mái mà không cần tài khoản. Chỉ khi bấm{" "}
-            <strong>Đặt hàng</strong>, web mới yêu cầu đăng nhập.
+            Hãy tạo tài khoản trước khi vào bước mua sắm. Sau khi đăng ký và xác nhận email (nếu
+            được yêu cầu), SmartBuy sẽ chuyển bạn tới cửa hàng.
           </p>
           <ol>
             <li>
-              Bấm <strong>Đăng ký</strong> ở góc phải trên cùng, điền họ tên, số điện thoại, email và
-              mật khẩu (từ 6 ký tự).
+              Bấm <strong>Tạo tài khoản</strong>, điền họ tên, số điện thoại, email và mật khẩu (từ
+              6 ký tự).
             </li>
             <li>
               Lần sau, bấm <strong>Đăng nhập</strong> bằng email và mật khẩu đã tạo.
@@ -397,8 +453,8 @@ export default function GuidePage() {
             </li>
           </ol>
           <p className="gd-warn">
-            Đây là bản demo: tài khoản chỉ lưu trong trình duyệt bạn đang dùng, không gửi lên máy
-            chủ và không dùng được trên thiết bị khác.
+            Tài khoản được quản lý bởi Supabase Auth khi database đã cấu hình. Không chia sẻ mật
+            khẩu; chỉ dùng URL và khóa publishable/anon công khai theo hướng dẫn cài đặt.
           </p>
         </section>
 
@@ -430,6 +486,10 @@ export default function GuidePage() {
             Số điện thoại cần đúng dạng Việt Nam, ví dụ 0901234567 hoặc +84901234567. Ô nào nhập
             thiếu sẽ có dòng nhắc màu đỏ ngay bên dưới.
           </p>
+          <p className="gd-warn">
+            Đơn hàng chỉ được tạo khi Supabase đã cấu hình. SmartBuy hiện chưa kết nối cổng thanh
+            toán hoặc dịch vụ giao hàng.
+          </p>
         </section>
 
         <section className="gd-section gd-faq" id="cau-hoi">
@@ -443,7 +503,7 @@ export default function GuidePage() {
         </section>
 
         <div className="gd-cta">
-          <Link href="/">Bắt đầu mua sắm</Link>
+          <Link href="/dang-ky">Tạo tài khoản và bắt đầu mua sắm</Link>
         </div>
       </main>
     </div>
