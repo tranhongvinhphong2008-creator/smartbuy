@@ -4,7 +4,7 @@ import PrintButton from "./print-button";
 
 export const metadata: Metadata = {
   title: "Hướng dẫn sử dụng - SmartBuy AI",
-  description: "Hướng dẫn mua sắm, đặt hàng và in hướng dẫn SmartBuy AI.",
+  description: "Cách chọn sản phẩm, dùng voucher và đặt hàng với SmartBuy AI.",
 };
 
 const vouchers = [
@@ -18,28 +18,16 @@ const vouchers = [
 
 const faqs = [
   {
-    q: "Tại sao nút đặt hàng bị xám, không bấm được?",
-    a: "Có thể giỏ hàng đang trống, tổng thanh toán vượt ngân sách, hoặc Supabase chưa được cấu hình/kết nối. Hãy thêm sản phẩm, điều chỉnh ngân sách hoặc hoàn tất cấu hình database.",
+    q: "Vì sao chưa đặt được hàng?",
+    a: "Kiểm tra giỏ hàng, ngân sách và kết nối Supabase.",
   },
   {
-    q: "Mã voucher báo không hợp lệ?",
-    a: "Kiểm tra bạn gõ đúng mã trong bảng voucher ở trên. Mã hợp lệ nhưng chưa đủ đơn tối thiểu sẽ chưa được giảm. Hãy thêm sản phẩm cho đủ mức.",
+    q: "Voucher chưa được áp dụng?",
+    a: "Kiểm tra mã và giá trị đơn tối thiểu. Mỗi đơn chỉ dùng một voucher.",
   },
   {
-    q: "Tôi quên mật khẩu thì sao?",
-    a: "Hiện giao diện chưa có chức năng đặt lại mật khẩu. Hãy liên hệ quản trị viên Supabase để hỗ trợ tài khoản.",
-  },
-  {
-    q: "Đăng nhập trên máy khác có thấy tài khoản của tôi không?",
-    a: "Có thể đăng nhập bằng cùng email và mật khẩu trên thiết bị khác khi Supabase đã được cấu hình. Phiên đăng nhập được lưu riêng trên từng thiết bị.",
-  },
-  {
-    q: "Đơn hàng có được giao thật không?",
-    a: "Đơn hàng được lưu trong database khi Supabase đã kết nối, nhưng website chưa tích hợp cửa hàng hoặc đơn vị vận chuyển để giao hàng thực tế.",
-  },
-  {
-    q: "Trợ lý SmartBuy AI có trả lời mọi câu hỏi không?",
-    a: "Trợ lý có thể tư vấn sản phẩm, giá, tồn kho và voucher. Cần cấu hình OPENAI_API_KEY ở phía máy chủ; trợ lý không tự thêm hàng vào giỏ hoặc đặt đơn.",
+    q: "SmartBuy có giao hàng và thanh toán online không?",
+    a: "Chưa. Website chưa tích hợp đơn vị vận chuyển hoặc cổng thanh toán; hiện đơn hàng thanh toán khi nhận hàng.",
   },
 ];
 
@@ -327,16 +315,14 @@ export default function GuidePage() {
 
       <main className="gd-wrap">
         <div className="gd-hero">
-          <h1>Hướng dẫn sử dụng SmartBuy AI</h1>
+          <h1>Mua sắm với SmartBuy AI</h1>
           <p>
-            SmartBuy giúp bạn mua sắm đúng ngân sách: bạn nói mình có bao nhiêu tiền, web
-            lọc ra những sản phẩm vừa túi tiền. Làm theo các bước dưới đây để đặt đơn đầu tiên.
+            Chọn ngân sách, thêm sản phẩm vào giỏ, rồi xác nhận thông tin giao hàng.
           </p>
           <nav className="gd-toc" aria-label="Mục lục">
             <a href="#ngan-sach">Ngân sách</a>
             <a href="#chon-hang">Chọn hàng</a>
-            <a href="#voucher">Voucher</a>
-            <a href="#phi-ship">Phí ship</a>
+            <a href="#voucher">Voucher & phí ship</a>
             <a href="#tai-khoan">Tài khoản</a>
             <a href="#dat-hang">Đặt hàng</a>
             <a href="#cau-hoi">Câu hỏi thường gặp</a>
@@ -348,23 +334,10 @@ export default function GuidePage() {
             <span className="gd-num">1</span>Nhập ngân sách
           </h2>
           <p>
-            Ở đầu trang, nhập số tiền bạn muốn chi hôm nay rồi bấm <strong>Gợi ý sản phẩm</strong>.
-            Bạn cũng có thể bấm nhanh các mức có sẵn: 50.000 ₫, 100.000 ₫, 200.000 ₫, 500.000 ₫
-            hoặc 1.000.000 ₫.
+            Nhập số tiền bạn muốn chi rồi bấm <strong>Gợi ý sản phẩm</strong>, hoặc chọn một
+            mức ngân sách có sẵn.
           </p>
-          <ul>
-            <li>Ngân sách tối thiểu là 8.000 ₫ (bằng giá sản phẩm rẻ nhất trong kho).</li>
-            <li>
-              Web tính cả phí ship và voucher, nên sản phẩm được gợi ý là những món bạn thật sự mua
-              được trong ngân sách.
-            </li>
-            <li>
-              Không muốn đặt ngân sách? Cứ bỏ qua, bạn vẫn xem được toàn bộ sản phẩm trong kho.
-            </li>
-          </ul>
-          <p className="gd-tip">
-            Muốn xem lại tất cả sản phẩm sau khi đã lọc? Bấm xóa ngân sách ở mục này.
-          </p>
+          <p className="gd-tip">Để trống ngân sách nếu bạn muốn xem tất cả sản phẩm.</p>
         </section>
 
         <section className="gd-section" id="chon-hang">
@@ -372,19 +345,10 @@ export default function GuidePage() {
             <span className="gd-num">2</span>Chọn sản phẩm vào giỏ
           </h2>
           <ol>
-            <li>
-              Lọc theo nhóm: Thịt cá, Rau củ, Đồ khô, Đồ uống, Bánh kẹo, Gia vị, Đồ ăn nhanh.
-            </li>
-            <li>Bấm vào sản phẩm bạn thích để thêm vào giỏ hàng.</li>
-            <li>
-              Trong giỏ hàng, dùng nút <strong>+</strong> và <strong>–</strong> để đổi số lượng, hoặc
-              xóa từng món. Nút <strong>Xóa tất cả</strong> sẽ làm trống giỏ.
-            </li>
+            <li>Lọc theo nhóm hàng, rồi chọn sản phẩm để thêm vào giỏ.</li>
+            <li>Dùng nút <strong>+</strong> và <strong>–</strong> để chỉnh số lượng.</li>
           </ol>
-          <p className="gd-tip">
-            Số lượng mỗi món không thể vượt quá hàng còn trong kho. Khi bạn thêm hàng, những sản
-            phẩm làm tổng tiền vượt ngân sách sẽ tự ẩn đi, web có ghi rõ đã ẩn bao nhiêu món.
-          </p>
+          <p className="gd-tip">Số lượng không vượt quá tồn kho; sản phẩm vượt ngân sách sẽ bị ẩn.</p>
         </section>
 
         <section className="gd-section" id="voucher">
@@ -392,8 +356,8 @@ export default function GuidePage() {
             <span className="gd-num">3</span>Dùng voucher
           </h2>
           <p>
-            Nhập mã vào ô voucher trong giỏ hàng rồi bấm áp dụng, hoặc chọn một mã trong danh sách
-            gợi ý. Web cũng có nút chọn nhanh voucher giảm nhiều nhất cho giỏ hàng hiện tại.
+            Nhập mã trong giỏ hàng hoặc chọn mã gợi ý. Mỗi đơn dùng một mã; voucher giảm tiền hàng,
+            không giảm phí ship.
           </p>
           <div className="gd-table-wrap">
             <table className="gd-table">
@@ -418,77 +382,36 @@ export default function GuidePage() {
             </table>
           </div>
           <p className="gd-tip">
-            Mỗi đơn dùng được một mã. Voucher chỉ giảm trên tiền hàng, không giảm phí ship.
+            Phí ship: 20.000 ₫ cho đơn dưới 300.000 ₫; miễn phí từ 300.000 ₫ tiền hàng.
           </p>
-        </section>
-
-        <section className="gd-section" id="phi-ship">
-          <h2>
-            <span className="gd-num">4</span>Phí ship
-          </h2>
-          <ul>
-            <li>Đơn dưới 300.000 ₫: phí ship 20.000 ₫.</li>
-            <li>Đơn từ 300.000 ₫ (tính trên tiền hàng): miễn phí ship.</li>
-          </ul>
         </section>
 
         <section className="gd-section" id="tai-khoan">
           <h2>
-            <span className="gd-num">5</span>Đăng ký và đăng nhập
+            <span className="gd-num">4</span>Tài khoản
           </h2>
           <p>
-            Hãy tạo tài khoản trước khi vào bước mua sắm. Sau khi đăng ký và xác nhận email (nếu
-            được yêu cầu), SmartBuy sẽ chuyển bạn tới cửa hàng.
+            Đăng ký hoặc đăng nhập trước khi mua. Xác nhận email nếu được yêu cầu.
           </p>
-          <ol>
-            <li>
-              Bấm <strong>Tạo tài khoản</strong>, điền họ tên, số điện thoại, email và mật khẩu (từ
-              6 ký tự).
-            </li>
-            <li>
-              Lần sau, bấm <strong>Đăng nhập</strong> bằng email và mật khẩu đã tạo.
-            </li>
-            <li>
-              Bấm <strong>Đăng xuất</strong> khi dùng chung máy với người khác.
-            </li>
-          </ol>
-          <p className="gd-warn">
-            Tài khoản được quản lý bởi Supabase Auth khi database đã cấu hình. Không chia sẻ mật
-            khẩu; chỉ dùng URL và khóa publishable/anon công khai theo hướng dẫn cài đặt.
-          </p>
+          <p className="gd-warn">Tài khoản cần Supabase hoạt động. Không chia sẻ mật khẩu.</p>
         </section>
 
         <section className="gd-section" id="dat-hang">
           <h2>
-            <span className="gd-num">6</span>Điền thông tin giao hàng và đặt hàng
+            <span className="gd-num">5</span>Đặt hàng
           </h2>
           <ol>
             <li>
-              Kiểm tra giỏ hàng, voucher và tổng thanh toán, rồi bấm <strong>Đặt hàng</strong>.
+              Kiểm tra giỏ hàng, áp dụng voucher (nếu có), rồi bấm <strong>Đặt hàng</strong>.
             </li>
             <li>
-              Điền thông tin nhận hàng: họ tên, số điện thoại, tỉnh/thành phố, phường/xã, số nhà và
-              tên đường. Quận/huyện chỉ cần điền nếu địa chỉ của bạn có. Có thể thêm ghi chú cho
-              shipper.
-            </li>
-            <li>
-              Tick vào <strong>Lưu địa chỉ cho lần mua sau</strong> nếu muốn lần sau không phải nhập
-              lại.
-            </li>
-            <li>
-              Xem lại tổng tiền, rồi bấm <strong>Xác nhận đặt hàng</strong>. Thanh toán khi nhận hàng.
+              Điền tên, số điện thoại và địa chỉ nhận hàng; kiểm tra tổng tiền rồi bấm{" "}
+              <strong>Xác nhận đặt hàng</strong>.
             </li>
           </ol>
-          <p>
-            Đặt xong, web hiện thông báo thành công cùng mã đơn, tổng tiền và địa chỉ giao hàng.
-          </p>
-          <p className="gd-tip">
-            Số điện thoại cần đúng dạng Việt Nam, ví dụ 0901234567 hoặc +84901234567. Ô nào nhập
-            thiếu sẽ có dòng nhắc màu đỏ ngay bên dưới.
-          </p>
           <p className="gd-warn">
-            Đơn hàng chỉ được tạo khi Supabase đã cấu hình. SmartBuy hiện chưa kết nối cổng thanh
-            toán hoặc dịch vụ giao hàng.
+            Thanh toán khi nhận hàng. Đơn được lưu và xác nhận khi Supabase hoạt động; hiện chưa có
+            cổng thanh toán hay dịch vụ giao hàng tích hợp.
           </p>
         </section>
 

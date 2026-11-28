@@ -105,7 +105,9 @@ export default function RegisterPage() {
         if (error) throw error;
         if (!data.user) throw new Error("Supabase không trả về thông tin tài khoản.");
         if (!data.session) {
-          setNotice("Đã tạo tài khoản. Hãy xác nhận email để tiếp tục tới trang mua sắm.");
+          setNotice(
+            "Đã tạo tài khoản. Mở email, nhấn “Confirm email address”; sau đó bạn sẽ được chuyển tới trang mua sắm."
+          );
           return;
         }
       } else {

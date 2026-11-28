@@ -205,6 +205,24 @@ const emptyAuth = { name: "", phone: "", email: "", password: "", confirm: "" };
 const PHONE_REGEX = /^(0|\+84)\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function sessionUserFromAuth(authUser: User): SessionUser {
+  const metadataName =
+    typeof authUser.user_metadata.full_name === "string"
+      ? authUser.user_metadata.full_name
+      : "";
+  const metadataPhone =
+    typeof authUser.user_metadata.phone === "string"
+      ? authUser.user_metadata.phone
+      : "";
+
+  return {
+    id: authUser.id,
+    name: metadataName || authUser.email?.split("@")[0] || "Khách hàng",
+    email: authUser.email ?? "",
+    phone: metadataPhone,
+  };
+}
+
 async function loadSessionUser(
   supabase: SupabaseClient<Database>,
   authUser: User
@@ -227,20 +245,12 @@ async function loadSessionUser(
   if (profileError) throw profileError;
   if (addressError) throw addressError;
 
-  const metadataName =
-    typeof authUser.user_metadata.full_name === "string"
-      ? authUser.user_metadata.full_name
-      : "";
-  const metadataPhone =
-    typeof authUser.user_metadata.phone === "string"
-      ? authUser.user_metadata.phone
-      : "";
+  const sessionUser = sessionUserFromAuth(authUser);
 
   return {
-    id: authUser.id,
-    name: profile?.full_name || metadataName || authUser.email?.split("@")[0] || "Khách hàng",
-    email: authUser.email ?? "",
-    phone: profile?.phone ?? metadataPhone,
+    ...sessionUser,
+    name: profile?.full_name || sessionUser.name,
+    phone: profile?.phone ?? sessionUser.phone,
     address: savedAddress
       ? {
           fullName: savedAddress.full_name,
@@ -319,12 +329,36 @@ export default function Home() {
 
     let active = true;
     const initialize = async () => {
+      let supabase: SupabaseClient<Database> | null = null;
+      let authUser: User | null = null;
+      let authInitializationError = "";
+
       try {
-        const supabase = getSupabaseBrowserClient();
+        supabase = getSupabaseBrowserClient();
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        authUser = sessionData.session?.user ?? null;
+        if (active && authUser) setUser(sessionUserFromAuth(authUser));
+      } catch (error) {
+        authInitializationError = getErrorMessage(
+          error,
+          "Không thể kiểm tra phiên đăng nhập."
+        );
+        if (active) {
+          setDatabaseError(authInitializationError);
+          setDatabaseStatus("error");
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+
+      if (!supabase) return;
+
+      try {
         const [
           { data: productRows, error: productsError },
           { data: voucherRows, error: vouchersError },
-          { data: sessionData, error: sessionError },
         ] = await Promise.all([
           supabase
             .from("products")
@@ -336,12 +370,10 @@ export default function Home() {
             .select("code, discount_type, discount_value, min_order, max_discount, description, is_active")
             .eq("is_active", true)
             .order("code"),
-          supabase.auth.getSession(),
         ]);
 
         if (productsError) throw productsError;
         if (vouchersError) throw vouchersError;
-        if (sessionError) throw sessionError;
         if (!productRows?.length) throw new Error("Database chưa có sản phẩm đang bán.");
         if (!voucherRows?.length) throw new Error("Database chưa có voucher đang hoạt động.");
 
@@ -371,17 +403,23 @@ export default function Home() {
           }))
         );
 
-        if (sessionData.session?.user) {
-          setUser(await loadSessionUser(supabase, sessionData.session.user));
+        if (authUser && !authInitializationError) {
+          const loadedUser = await loadSessionUser(supabase, authUser);
+          if (active) setUser(loadedUser);
         }
-        setDatabaseStatus("ready");
+        if (active) {
+          if (authInitializationError) {
+            setDatabaseError(authInitializationError);
+            setDatabaseStatus("error");
+          } else {
+            setDatabaseStatus("ready");
+          }
+        }
       } catch (error) {
         if (active) {
           setDatabaseError(getErrorMessage(error, "Không thể kết nối database."));
           setDatabaseStatus("error");
         }
-      } finally {
-        if (active) setAuthReady(true);
       }
     };
 
@@ -560,6 +598,21 @@ export default function Home() {
     }
   };
 
+  const finishAuthWithProfile = async (
+    supabase: SupabaseClient<Database>,
+    authUser: User
+  ) => {
+    finishSignIn(sessionUserFromAuth(authUser));
+    if (databaseStatus !== "ready") return;
+
+    try {
+      setUser(await loadSessionUser(supabase, authUser));
+    } catch (error) {
+      setDatabaseError(getErrorMessage(error, "Không thể tải thông tin tài khoản."));
+      setDatabaseStatus("error");
+    }
+  };
+
   const handleRegister = async () => {
     const name = authForm.name.trim();
     const phone = authForm.phone.replace(/\s/g, "");
@@ -589,11 +642,13 @@ export default function Home() {
       if (error) throw error;
       if (!data.user) throw new Error("Supabase không trả về thông tin tài khoản.");
       if (!data.session) {
-        setAuthError("Tài khoản đã tạo. Hãy xác nhận email để tiếp tục tới trang mua sắm.");
+        setAuthError(
+          "Tài khoản đã tạo. Mở email, nhấn “Confirm email address”, rồi quay lại đăng nhập."
+        );
         return;
       }
 
-      finishSignIn(await loadSessionUser(supabase, data.user));
+      await finishAuthWithProfile(supabase, data.user);
     } catch (error) {
       setAuthError(getErrorMessage(error, "Không thể tạo tài khoản."));
     } finally {
@@ -616,7 +671,7 @@ export default function Home() {
       });
       if (error) throw error;
       if (!data.user) throw new Error("Đăng nhập thành công nhưng không nhận được tài khoản.");
-      finishSignIn(await loadSessionUser(supabase, data.user));
+      await finishAuthWithProfile(supabase, data.user);
     } catch (error) {
       setAuthError(getErrorMessage(error, "Không thể đăng nhập."));
     } finally {
@@ -1809,7 +1864,7 @@ export default function Home() {
             <div className="sb-auth-actions">
               <button
                 className="sb-auth-btn"
-                disabled={databaseStatus !== "ready"}
+                disabled={!isSupabaseConfigured}
                 onClick={() => openAuth("login")}
               >
                 Đăng nhập
@@ -1839,7 +1894,7 @@ export default function Home() {
             ? "Đang kết nối database SmartBuy..."
             : databaseStatus === "missing"
             ? "Chưa cấu hình Supabase. Đang hiển thị dữ liệu mẫu; đăng nhập và đặt hàng sẽ hoạt động sau khi kết nối database."
-            : `Không thể tải dữ liệu từ Supabase: ${databaseError}. Đang giữ dữ liệu mẫu; đăng nhập và đặt hàng đã tạm khóa.`}
+            : `Không thể tải dữ liệu từ Supabase: ${databaseError}. Đang hiển thị dữ liệu mẫu; bạn vẫn có thể đăng nhập, còn đặt hàng sẽ hoạt động khi database được cấu hình đầy đủ.`}
         </div>
       )}
 
