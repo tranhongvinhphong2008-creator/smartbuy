@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 
@@ -152,6 +153,7 @@ const categories: ("Tất cả" | Category)[] = [
 ];
 
 const formatPrice = (price: number) => price.toLocaleString("vi-VN") + " ₫";
+const createOrderCode = () => "SB" + Date.now().toString().slice(-8);
 
 // ================= TÀI KHOẢN & GIAO HÀNG =================
 type Address = {
@@ -283,6 +285,8 @@ export default function Home() {
       const email = localStorage.getItem(SESSION_KEY);
       if (email) {
         const acc = loadUsers().find((u) => u.email === email);
+        // Restoring browser-only session state after hydration is intentional.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (acc) setUser(toSessionUser(acc));
       }
     } catch {
@@ -560,7 +564,7 @@ export default function Home() {
       setUser({ ...user, address });
     }
 
-    placeOrder(address);
+    placeOrder(address, createOrderCode());
     setCheckoutOpen(false);
   };
 
@@ -588,10 +592,10 @@ export default function Home() {
   );
 
   // ---------- Đặt hàng ----------
-  const placeOrder = (address: Address) => {
+  const placeOrder = (address: Address, code: string) => {
     if (cart.length === 0 || overBudget) return;
     const placed: PlacedOrder = {
-      code: "SB" + Date.now().toString().slice(-8),
+      code,
       total: order.total,
       itemCount: totalItems,
       address,
@@ -642,11 +646,19 @@ export default function Home() {
       <style>{`
         * { box-sizing: border-box; }
 
+        /* Nút, ô nhập, ô chọn mặc định KHÔNG kế thừa font của trang: ép kế thừa để cả web dùng chung một font */
+        .sb-page button,
+        .sb-page input,
+        .sb-page textarea,
+        .sb-page select {
+          font-family: inherit;
+        }
+
         .sb-page {
           min-height: 100vh;
           background: #f7f4f8;
           color: #292333;
-          font-family: Arial, sans-serif;
+          font-family: var(--font-sb), "Be Vietnam Pro", "Segoe UI", Arial, sans-serif;
           padding-bottom: 35px;
         }
 
@@ -657,6 +669,8 @@ export default function Home() {
           display: flex;
           justify-content: space-between;
           align-items: center;
+          flex-wrap: wrap;
+          gap: 10px 16px;
           box-shadow: 0 4px 15px #d9008930;
         }
 
@@ -1342,6 +1356,11 @@ export default function Home() {
 
         .sb-auth-btn:hover { background: #ffffff25; }
 
+        a.sb-auth-btn {
+          display: inline-block;
+          text-decoration: none;
+        }
+
         .sb-auth-btn.solid {
           background: white;
           color: #c4007a;
@@ -1527,6 +1546,9 @@ export default function Home() {
         </div>
 
         <div className="sb-user">
+          <Link href="/huong-dan" className="sb-auth-btn">
+            📖 Hướng dẫn
+          </Link>
           {!authReady ? null : user ? (
             <>
               <div className="sb-user-name">
