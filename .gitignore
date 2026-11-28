@@ -134,3 +134,6 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Keep the app at the repository root; ignore the nested starter project.
+/smartbuy/
