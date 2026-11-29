@@ -312,7 +312,10 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
   const [authForm, setAuthForm] = useState(emptyAuth);
   const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [emailCodePending, setEmailCodePending] = useState(false);
+  const [authVerificationCode, setAuthVerificationCode] = useState("");
   const [pendingCheckout, setPendingCheckout] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
@@ -576,11 +579,17 @@ export default function Home() {
     setAuthMode(mode);
     setAuthForm(emptyAuth);
     setAuthError("");
+    setAuthNotice("");
+    setEmailCodePending(false);
+    setAuthVerificationCode("");
   };
 
   const closeAuth = () => {
     setAuthMode(null);
     setAuthError("");
+    setAuthNotice("");
+    setEmailCodePending(false);
+    setAuthVerificationCode("");
     setPendingCheckout(false);
   };
 
@@ -592,6 +601,9 @@ export default function Home() {
     setAuthMode(null);
     setAuthForm(emptyAuth);
     setAuthError("");
+    setAuthNotice("");
+    setEmailCodePending(false);
+    setAuthVerificationCode("");
     if (pendingCheckout) {
       setPendingCheckout(false);
       openCheckout(sessionUser);
@@ -628,6 +640,7 @@ export default function Home() {
 
     setAuthBusy(true);
     setAuthError("");
+    setAuthNotice("");
     try {
       const supabase = getSupabaseBrowserClient();
       const { data, error } = await supabase.auth.signUp({
@@ -635,22 +648,73 @@ export default function Home() {
         password: authForm.password,
         options: {
           data: { full_name: name, phone },
-          emailRedirectTo: new URL("/mua-sam", window.location.origin).toString(),
         },
       });
 
       if (error) throw error;
       if (!data.user) throw new Error("Supabase không trả về thông tin tài khoản.");
       if (!data.session) {
-        setAuthError(
-          "Tài khoản đã tạo. Mở email, nhấn “Confirm email address”, rồi quay lại đăng nhập."
-        );
+        setEmailCodePending(true);
+        setAuthVerificationCode("");
+        setAuthForm((old) => ({ ...old, password: "", confirm: "" }));
+        setAuthNotice(`Mã xác nhận đã gửi tới ${email}. Nhập mã 6 số để tiếp tục.`);
         return;
       }
 
       await finishAuthWithProfile(supabase, data.user);
     } catch (error) {
       setAuthError(getErrorMessage(error, "Không thể tạo tài khoản."));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleVerifySignupCode = async () => {
+    const email = authForm.email.trim().toLowerCase();
+    const token = authVerificationCode.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setAuthError("Vui lòng nhập mã xác nhận gồm 6 chữ số.");
+      return;
+    }
+
+    setAuthBusy(true);
+    setAuthError("");
+    setAuthNotice("");
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: "signup",
+      });
+      if (error) throw error;
+      if (!data.user || !data.session) {
+        throw new Error("Xác nhận thành công nhưng chưa tạo được phiên đăng nhập.");
+      }
+      await finishAuthWithProfile(supabase, data.user);
+    } catch (error) {
+      setAuthError(getErrorMessage(error, "Không thể xác nhận email."));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResendSignupCode = async () => {
+    const email = authForm.email.trim().toLowerCase();
+    if (!email) return setAuthError("Không tìm thấy email để gửi lại mã.");
+
+    setAuthBusy(true);
+    setAuthError("");
+    setAuthNotice("");
+    try {
+      const { error } = await getSupabaseBrowserClient().auth.resend({
+        type: "signup",
+        email,
+      });
+      if (error) throw error;
+      setAuthNotice(`Mã xác nhận mới đã được gửi tới ${email}.`);
+    } catch (error) {
+      setAuthError(getErrorMessage(error, "Không thể gửi lại mã xác nhận."));
     } finally {
       setAuthBusy(false);
     }
@@ -663,6 +727,7 @@ export default function Home() {
 
     setAuthBusy(true);
     setAuthError("");
+    setAuthNotice("");
     try {
       const supabase = getSupabaseBrowserClient();
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -2401,9 +2466,17 @@ export default function Home() {
           >
             <div className="sb-modal-head">
               <div>
-                <h2>{authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}</h2>
+                <h2>
+                  {emailCodePending
+                    ? "Xác nhận email"
+                    : authMode === "login"
+                      ? "Đăng nhập"
+                      : "Tạo tài khoản"}
+                </h2>
                 <p className="sb-modal-sub">
-                  {pendingCheckout
+                  {emailCodePending
+                    ? `Nhập mã 6 số đã gửi tới ${authForm.email.trim().toLowerCase()}.`
+                    : pendingCheckout
                     ? "Đăng nhập để tiếp tục đặt hàng. Giỏ hàng của bạn vẫn được giữ nguyên."
                     : authMode === "login"
                       ? "Chào mừng bạn quay lại SmartBuy."
@@ -2415,7 +2488,7 @@ export default function Home() {
               </button>
             </div>
 
-            {authMode === "register" && (
+            {!emailCodePending && authMode === "register" && (
               <>
                 <div className="sb-field">
                   <label>Họ và tên</label>
@@ -2439,30 +2512,34 @@ export default function Home() {
               </>
             )}
 
-            <div className="sb-field">
-              <label>Email</label>
-              <input
-                className="sb-input sb-full"
-                type="email"
-                value={authForm.email}
-                onChange={(e) => setAuthField("email", e.target.value)}
-                placeholder="ban@email.com"
-              />
-            </div>
-            <div className="sb-field">
-              <label>Mật khẩu</label>
-              <input
-                className="sb-input sb-full"
-                type="password"
-                value={authForm.password}
-                onChange={(e) => setAuthField("password", e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && authMode === "login") handleLogin();
-                }}
-                placeholder="Ít nhất 6 ký tự"
-              />
-            </div>
-            {authMode === "register" && (
+            {!emailCodePending && (
+              <>
+                <div className="sb-field">
+                  <label>Email</label>
+                  <input
+                    className="sb-input sb-full"
+                    type="email"
+                    value={authForm.email}
+                    onChange={(e) => setAuthField("email", e.target.value)}
+                    placeholder="ban@email.com"
+                  />
+                </div>
+                <div className="sb-field">
+                  <label>Mật khẩu</label>
+                  <input
+                    className="sb-input sb-full"
+                    type="password"
+                    value={authForm.password}
+                    onChange={(e) => setAuthField("password", e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && authMode === "login") handleLogin();
+                    }}
+                    placeholder="Ít nhất 6 ký tự"
+                  />
+                </div>
+              </>
+            )}
+            {!emailCodePending && authMode === "register" && (
               <div className="sb-field">
                 <label>Nhập lại mật khẩu</label>
                 <input
@@ -2477,8 +2554,62 @@ export default function Home() {
               </div>
             )}
 
+            {emailCodePending && (
+              <>
+                <div className="sb-field">
+                  <label htmlFor="shopping-email-code">Mã xác nhận email</label>
+                  <input
+                    id="shopping-email-code"
+                    className="sb-input sb-full"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    value={authVerificationCode}
+                    onChange={(e) =>
+                      setAuthVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleVerifySignupCode();
+                    }}
+                    placeholder="Nhập mã 6 số"
+                  />
+                </div>
+                <div className="sb-auth-switch">
+                  Chưa nhận được mã?{" "}
+                  <button
+                    className="sb-link-btn"
+                    type="button"
+                    disabled={authBusy}
+                    onClick={handleResendSignupCode}
+                  >
+                    Gửi lại mã
+                  </button>
+                  {" · "}
+                  <button
+                    className="sb-link-btn"
+                    type="button"
+                    onClick={() => {
+                      setEmailCodePending(false);
+                      setAuthVerificationCode("");
+                      setAuthError("");
+                      setAuthNotice("");
+                    }}
+                  >
+                    Sửa thông tin
+                  </button>
+                </div>
+              </>
+            )}
+
+            {authNotice && (
+              <div className="sb-note ok" role="status" style={{ marginBottom: 12 }}>
+                {authNotice}
+              </div>
+            )}
             {authError && (
-              <div className="sb-note err" style={{ marginBottom: 12 }}>
+              <div className="sb-note err" role="alert" style={{ marginBottom: 12 }}>
                 {authError}
               </div>
             )}
@@ -2486,12 +2617,24 @@ export default function Home() {
             <button
               className="sb-checkout"
               disabled={authBusy}
-              onClick={authMode === "login" ? handleLogin : handleRegister}
+              onClick={
+                emailCodePending
+                  ? handleVerifySignupCode
+                  : authMode === "login"
+                    ? handleLogin
+                    : handleRegister
+              }
             >
-              {authBusy ? "Đang xử lý..." : authMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+              {authBusy
+                ? "Đang xử lý..."
+                : emailCodePending
+                  ? "Xác nhận mã"
+                  : authMode === "login"
+                    ? "Đăng nhập"
+                    : "Tạo tài khoản"}
             </button>
 
-            <div className="sb-auth-switch">
+            {!emailCodePending && <div className="sb-auth-switch">
               {authMode === "login" ? (
                 <>
                   Chưa có tài khoản?{" "}
@@ -2507,11 +2650,13 @@ export default function Home() {
                   </button>
                 </>
               )}
-            </div>
+            </div>}
 
-            <p className="sb-demo-note">
-              Tài khoản được quản lý an toàn bởi Supabase Auth; mật khẩu không lưu trong ứng dụng.
-            </p>
+            {!emailCodePending && (
+              <p className="sb-demo-note">
+                Tài khoản được quản lý an toàn bởi Supabase Auth; mật khẩu không lưu trong ứng dụng.
+              </p>
+            )}
           </div>
         </div>
       )}

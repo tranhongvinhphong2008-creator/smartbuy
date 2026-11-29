@@ -27,6 +27,8 @@ export default function RegisterPage() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
   const [notice, setNotice] = useState("");
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -98,16 +100,17 @@ export default function RegisterPage() {
           password,
           options: {
             data: { full_name: name.trim(), phone: normalizedPhone },
-            emailRedirectTo: new URL("/mua-sam", window.location.origin).toString(),
           },
         });
 
         if (error) throw error;
         if (!data.user) throw new Error("Supabase không trả về thông tin tài khoản.");
         if (!data.session) {
-          setNotice(
-            "Đã tạo tài khoản. Mở email, nhấn “Confirm email address”; sau đó bạn sẽ được chuyển tới trang mua sắm."
-          );
+          setPendingVerificationEmail(normalizedEmail);
+          setVerificationCode("");
+          setPassword("");
+          setConfirmation("");
+          setNotice(`Mã xác nhận đã gửi tới ${normalizedEmail}. Nhập mã 6 số để tiếp tục.`);
           return;
         }
       } else {
@@ -125,6 +128,60 @@ export default function RegisterPage() {
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const handleVerifySignupCode = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const token = verificationCode.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setAuthError("Vui lòng nhập mã xác nhận gồm 6 chữ số.");
+      return;
+    }
+
+    setAuthBusy(true);
+    setAuthError("");
+    setNotice("");
+    try {
+      const { data, error } = await getSupabaseBrowserClient().auth.verifyOtp({
+        email: pendingVerificationEmail,
+        token,
+        type: "signup",
+      });
+      if (error) throw error;
+      if (!data.session) throw new Error("Xác nhận thành công nhưng chưa tạo được phiên đăng nhập.");
+      router.replace("/mua-sam");
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResendSignupCode = async () => {
+    if (!pendingVerificationEmail) return;
+
+    setAuthBusy(true);
+    setAuthError("");
+    setNotice("");
+    try {
+      const { error } = await getSupabaseBrowserClient().auth.resend({
+        type: "signup",
+        email: pendingVerificationEmail,
+      });
+      if (error) throw error;
+      setNotice(`Mã xác nhận mới đã được gửi tới ${pendingVerificationEmail}.`);
+    } catch (error) {
+      setAuthError(getErrorMessage(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEditSignup = () => {
+    setPendingVerificationEmail("");
+    setVerificationCode("");
+    setAuthError("");
+    setNotice("");
   };
 
   return (
@@ -221,96 +278,139 @@ export default function RegisterPage() {
         )}
         {!authReady && <p role="status">Đang kiểm tra phiên đăng nhập...</p>}
 
-        <form onSubmit={handleSubmit}>
-          {mode === "register" && (
-            <>
-              <div className="register-field">
-                <label htmlFor="register-name">Họ tên</label>
-                <input
-                  id="register-name"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  required
-                />
-              </div>
-              <div className="register-field">
-                <label htmlFor="register-phone">Số điện thoại</label>
-                <input
-                  id="register-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  required
-                />
-              </div>
-            </>
-          )}
-          <div className="register-field">
-            <label htmlFor="register-email">Email</label>
-            <input
-              id="register-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </div>
-          <div className="register-field">
-            <label htmlFor="register-password">Mật khẩu</label>
-            <input
-              id="register-password"
-              type="password"
-              autoComplete={mode === "register" ? "new-password" : "current-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              minLength={mode === "register" ? 6 : undefined}
-              required
-            />
-          </div>
-          {mode === "register" && (
+        {pendingVerificationEmail ? (
+          <form onSubmit={handleVerifySignupCode}>
             <div className="register-field">
-              <label htmlFor="register-confirm">Nhập lại mật khẩu</label>
+              <label htmlFor="register-code">Mã xác nhận email</label>
               <input
-                id="register-confirm"
-                type="password"
-                autoComplete="new-password"
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-                minLength={6}
+                id="register-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={verificationCode}
+                onChange={(event) =>
+                  setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="Nhập mã 6 số"
                 required
               />
             </div>
-          )}
-          <button
-            className="register-submit"
-            type="submit"
-            disabled={!isSupabaseConfigured || !authReady || authBusy}
-          >
-            {authBusy
-              ? "ĐANG XỬ LÝ..."
-              : mode === "register"
-              ? "TẠO TÀI KHOẢN"
-              : "ĐĂNG NHẬP"}
-          </button>
-        </form>
+            <button className="register-submit" type="submit" disabled={authBusy}>
+              {authBusy ? "ĐANG XÁC NHẬN..." : "XÁC NHẬN MÃ"}
+            </button>
+            <p className="register-foot">
+              Chưa nhận được mã?{" "}
+              <button
+                className="register-switch"
+                type="button"
+                onClick={handleResendSignupCode}
+                disabled={authBusy}
+              >
+                Gửi lại mã
+              </button>
+            </p>
+            <p className="register-foot">
+              <button className="register-switch" type="button" onClick={handleEditSignup}>
+                Quay lại sửa thông tin
+              </button>
+            </p>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit}>
+            {mode === "register" && (
+              <>
+                <div className="register-field">
+                  <label htmlFor="register-name">Họ tên</label>
+                  <input
+                    id="register-name"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    required
+                  />
+                </div>
+                <div className="register-field">
+                  <label htmlFor="register-phone">Số điện thoại</label>
+                  <input
+                    id="register-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    required
+                  />
+                </div>
+              </>
+            )}
+            <div className="register-field">
+              <label htmlFor="register-email">Email</label>
+              <input
+                id="register-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </div>
+            <div className="register-field">
+              <label htmlFor="register-password">Mật khẩu</label>
+              <input
+                id="register-password"
+                type="password"
+                autoComplete={mode === "register" ? "new-password" : "current-password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={mode === "register" ? 6 : undefined}
+                required
+              />
+            </div>
+            {mode === "register" && (
+              <div className="register-field">
+                <label htmlFor="register-confirm">Nhập lại mật khẩu</label>
+                <input
+                  id="register-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmation}
+                  onChange={(event) => setConfirmation(event.target.value)}
+                  minLength={6}
+                  required
+                />
+              </div>
+            )}
+            <button
+              className="register-submit"
+              type="submit"
+              disabled={!isSupabaseConfigured || !authReady || authBusy}
+            >
+              {authBusy
+                ? "ĐANG XỬ LÝ..."
+                : mode === "register"
+                ? "TẠO TÀI KHOẢN"
+                : "ĐĂNG NHẬP"}
+            </button>
+          </form>
+        )}
 
-        <p className="register-foot">
-          {mode === "register" ? "Đã có tài khoản? " : "Chưa có tài khoản? "}
-          <button
-            className="register-switch"
-            type="button"
-            onClick={() => {
-              setMode(mode === "register" ? "login" : "register");
-              setAuthError("");
-              setNotice("");
-            }}
-          >
-            {mode === "register" ? "Đăng nhập" : "Tạo tài khoản"}
-          </button>
-        </p>
+        {!pendingVerificationEmail && (
+          <p className="register-foot">
+            {mode === "register" ? "Đã có tài khoản? " : "Chưa có tài khoản? "}
+            <button
+              className="register-switch"
+              type="button"
+              onClick={() => {
+                setMode(mode === "register" ? "login" : "register");
+                setAuthError("");
+                setNotice("");
+              }}
+            >
+              {mode === "register" ? "Đăng nhập" : "Tạo tài khoản"}
+            </button>
+          </p>
+        )}
       </section>
     </main>
   );

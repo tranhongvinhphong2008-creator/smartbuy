@@ -26,6 +26,10 @@ const faqs = [
     a: "Kiểm tra mã và giá trị đơn tối thiểu. Mỗi đơn chỉ dùng một voucher.",
   },
   {
+    q: "Tôi chưa nhận được mã xác nhận email?",
+    a: "Kiểm tra thư mục Spam/Thư rác, rồi chọn Gửi lại mã trên website. Nếu vẫn chưa nhận được, hãy liên hệ quản trị viên để kiểm tra cấu hình email.",
+  },
+  {
     q: "SmartBuy có giao hàng và thanh toán online không?",
     a: "Chưa. Website chưa tích hợp đơn vị vận chuyển hoặc cổng thanh toán; hiện đơn hàng thanh toán khi nhận hàng.",
   },
@@ -390,10 +394,18 @@ export default function GuidePage() {
           <h2>
             <span className="gd-num">4</span>Tài khoản
           </h2>
-          <p>
-            Đăng ký hoặc đăng nhập trước khi mua. Xác nhận email nếu được yêu cầu.
+          <ol>
+            <li>Chọn tạo tài khoản và điền thông tin đăng ký.</li>
+            <li>Mở email, lấy mã xác nhận 6 số rồi nhập mã ngay trên website.</li>
+            <li>
+              Nếu chưa nhận được mã, kiểm tra Spam/Thư rác hoặc chọn <strong>Gửi lại mã</strong>.
+              Xác nhận thành công sẽ đưa bạn tiếp tục mua sắm.
+            </li>
+          </ol>
+          <p className="gd-warn">
+            Cần xác nhận email để tạo tài khoản. Nếu không đăng ký hoặc đăng nhập được, hãy liên hệ
+            quản trị viên. Không chia sẻ mật khẩu hoặc mã xác nhận.
           </p>
-          <p className="gd-warn">Tài khoản cần Supabase hoạt động. Không chia sẻ mật khẩu.</p>
         </section>
 
         <section className="gd-section" id="dat-hang">
